@@ -44,6 +44,8 @@ pnpm exec wrangler secret put ANTHROPIC_API_KEY
 pnpm exec wrangler secret put ACCESS_TOKEN     # any long random string
 ```
 
+Pushes to `main` also deploy through `.github/workflows/deploy.yml`, which needs a `CLOUDFLARE_API_TOKEN` secret and a `CLOUDFLARE_ACCOUNT_ID` variable on the repository. That is the route to use when the 19 MB bundle will not upload from your own connection.
+
 With `ACCESS_TOKEN` set, every `/api` route needs it, as `Authorization: Bearer <token>` or as the cookie set by opening `/api/login?key=<token>` once in the browser. Without it, the API only answers on localhost.
 
 It runs on the Workers Free plan. Measured on the edge with a 64 MiB guest: about 4 s for a cold boot plus first command, under 1 s for later commands, and a 15 MB snapshot on pause.
