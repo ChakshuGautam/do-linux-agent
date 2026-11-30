@@ -167,9 +167,14 @@ export class LinuxVm {
           // A snapshot is single-use: once the machine runs on, it is stale.
           this.sql.exec("DELETE FROM vm_snapshot");
           try {
+            // A restore needs the guest's memory twice: decodeSnapshot() fills a full-size buffer, and the kernel then
+            // copies it into a new WebAssembly.Memory of the same size. Release each buffer the moment it is no longer
+            // needed rather than waiting for the garbage collector, because the isolate has 128 MB in all.
             const snapshot = decodeSnapshot(saved);
+            release(saved);
             saved = null;
             vm = await createKernel({ ...options, restore: snapshot });
+            release(snapshot.memory);
             this.origin = "restored";
           } catch (error) {
             console.error("VM restore failed; booting fresh", String(error));
@@ -261,6 +266,16 @@ export class LinuxVm {
     const attr = this.workspace.stat(clean);
     if (!attr || attr.type !== "file") return null;
     return new TextDecoder().decode(this.workspace.readFile(clean));
+  }
+}
+
+/** Free a buffer's memory now by detaching it. The view is unusable afterwards. */
+function release(view: Uint8Array): void {
+  try {
+    const buffer = view.buffer as ArrayBuffer & { transfer?: (length: number) => ArrayBuffer };
+    if (buffer instanceof ArrayBuffer && typeof buffer.transfer === "function") buffer.transfer(0);
+  } catch {
+    // Not detachable here; the garbage collector will get to it.
   }
 }
 
