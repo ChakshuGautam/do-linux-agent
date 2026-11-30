@@ -152,6 +152,12 @@ const conversationSummary = (conversation: ConversationRecord): ConversationSumm
     : { owner: { conversationId: conversation.owner.conversationId } }),
 });
 
+/**
+ * Guest RAM when MEMORY_MIB is unset. 48 is the largest size measured to survive a restore on the edge: a restore holds
+ * the decoded snapshot and the new guest at once, and at 64 that exceeds the isolate's 128 MB. The kernel needs 46.
+ */
+const DEFAULT_MEMORY_MIB = 48;
+
 /** Prefix of the abort reason a successful pause ends its Durable Object instance with. */
 export const PAUSED_MARKER = "VM paused ";
 
@@ -175,7 +181,7 @@ export class Session extends DurableObject<Env> {
     const current = await this.ctx.storage.getAlarm();
     if (current === null || current > fallback) await this.ctx.storage.setAlarm(fallback);
 
-    this.#vm = new LinuxVm(Number(this.env.MEMORY_MIB) || 64, this.ctx.storage.sql);
+    this.#vm = new LinuxVm(Number(this.env.MEMORY_MIB) || DEFAULT_MEMORY_MIB, this.ctx.storage.sql);
     const storage = await openDurableObjectSqliteStorage(this.ctx.storage);
     const harness = await Harness.open(
       storage,

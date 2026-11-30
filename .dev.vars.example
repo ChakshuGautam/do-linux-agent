@@ -1,5 +1,5 @@
 ANTHROPIC_API_KEY=
-# Guest RAM in MiB. Production Durable Objects cap the whole isolate at 128 MB, so keep this at 64 when deploying.
-MEMORY_MIB=64
+# Guest RAM in MiB (default 48, minimum 46). On the edge, 64 boots but does not survive a resume; see the README.
+# MEMORY_MIB=48
 # Required when deployed: every /api route then needs this token. Leave unset for local development.
 # ACCESS_TOKEN=

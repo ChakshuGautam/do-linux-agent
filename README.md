@@ -31,7 +31,7 @@ Open the printed URL, create a session and give the agent a task, for example:
 | Guest RAM, `/tmp`, running processes | yes | no |
 
 - **Files:** every change under `/workspace` is mirrored into the Durable Object's SQLite (`vm_files`) and loaded back on start.
-- **Whole machine:** `pause()` takes an unkernel snapshot (guest memory and parked tasks), stores it in SQLite (`vm_snapshot`) and stops the guest. The next command restores it; a background process started before the pause keeps running after it. A 64 MiB guest snapshots to roughly 16 MB.
+- **Whole machine:** `pause()` takes an unkernel snapshot (guest memory and parked tasks), stores it in SQLite (`vm_snapshot`) and stops the guest. The next command restores it; a background process started before the pause keeps running after it. A snapshot of an idle guest is about 15 MB.
 
 Pause is explicit. Cloudflare gives no warning before evicting a Durable Object, so a real deployment would snapshot after each agent turn or on an idle alarm.
 
@@ -48,7 +48,7 @@ Pushes to `main` also deploy through `.github/workflows/deploy.yml`, which needs
 
 With `ACCESS_TOKEN` set, every `/api` route needs it, as `Authorization: Bearer <token>` or as the cookie set by opening `/api/login?key=<token>` once in the browser. Without it, the API only answers on localhost.
 
-It runs on the Workers Free plan. Measured on the edge with a 64 MiB guest: about 4 s for a cold boot plus first command, under 1 s for later commands, and a 15 MB snapshot on pause.
+It runs on the Workers Free plan. Measured on the edge: about 4 s for a cold boot plus first command, under 1 s for later commands, a 15 MB snapshot stored in under 1 s on pause, and a restore in about 1 s. A restored 48 MiB machine stayed up, on the same Durable Object instance, for the 30 seconds it was watched.
 
 ## Debug routes
 
@@ -63,12 +63,24 @@ These run arbitrary commands, so they sit behind the same `ACCESS_TOKEN` gate as
 
 ## Memory
 
-`MEMORY_MIB` sets the guest's RAM (default 64). Locally it boots fine up to 2048, because local `workerd` does not enforce a limit. Production Durable Objects cap the whole isolate at 128 MB, shared by the guest, the harness and the in-memory copy of `/workspace`, so 64 is the realistic value there.
+`MEMORY_MIB` sets the guest's RAM. The default is 48 and the kernel needs at least 46.
+
+Production Durable Objects cap the whole isolate at 128 MB, and a restore holds the decoded snapshot and the new guest at the same time:
+
+| Guest size on the edge | Boots | Survives pause and resume |
+| --- | --- | --- |
+| 32 MiB | no (kernel needs 46) | n/a |
+| 48 MiB | yes | yes |
+| 64 MiB | yes | no: Cloudflare replaces the Durable Object instance a few seconds after the restore |
+
+The 64 MiB failure produces no exception or log line; the cause is inferred from it depending only on guest size. Locally any size up to 2048 works, because local `workerd` does not enforce the limit.
+
+A pause also ends the Durable Object instance on purpose (after flushing storage), so the stopped guest's memory is gone before anything is restored.
 
 ## Known limits
 
-- On the edge, a restored machine answers its first command but is gone again a few seconds later; the cause is not yet known. Files in `/workspace` still survive. Pause and resume are reliable under local `workerd` only.
-- The agent itself (model calls) has only been exercised locally.
+- Pause and resume on the edge need a guest of 48 MiB; see Memory.
+- The agent itself (model calls) has only been exercised locally; on the edge only the VM, persistence and pause/resume were tested.
 - The guest CPU is an interpreter. In an earlier edge test of the same kernel, CPU-bound commands ran several times slower than locally and anything past about 30 seconds was killed.
 - No network, `git`, Node or Python in the guest.
 - Resuming an agent task that was interrupted mid tool call has not been tested.
