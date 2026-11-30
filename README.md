@@ -65,15 +65,18 @@ These run arbitrary commands, so they sit behind the same `ACCESS_TOKEN` gate as
 
 `MEMORY_MIB` sets the guest's RAM. The default is 48 and the kernel needs at least 46.
 
-Production Durable Objects cap the whole isolate at 128 MB, and a restore holds the decoded snapshot and the new guest at the same time:
+Production Durable Objects cap the whole isolate at 128 MB, and a restore needs the guest's memory twice at its peak: unkernel's `decodeSnapshot()` fills a full-size buffer, and the kernel then copies it into a new `WebAssembly.Memory` of the same size. Everything else in the isolate (kernel code, the agent harness, the JavaScript heap) has to fit in what is left.
 
-| Guest size on the edge | Boots | Survives pause and resume |
+| Guest size on the edge | Boots | Restored machine still up 6 s later |
 | --- | --- | --- |
 | 32 MiB | no (kernel needs 46) | n/a |
-| 48 MiB | yes | yes |
-| 64 MiB | yes | no: Cloudflare replaces the Durable Object instance a few seconds after the restore |
+| 48 MiB | yes | 6 of 6 trials |
+| 56 MiB | yes | 0 of 6 |
+| 64 MiB | yes | 0 of 8 |
 
-The 64 MiB failure produces no exception or log line; the cause is inferred from it depending only on guest size. Locally any size up to 2048 works, because local `workerd` does not enforce the limit.
+When it fails, the restore itself works and the first command answers; Cloudflare then replaces the Durable Object instance within seconds, with no exception or log line. The cause is inferred from the outcome depending only on guest size. Releasing both buffers right after the restore (the code does this) is not enough, which suggests the momentary peak is what counts. Getting 64 MiB to resume would need a restore that writes snapshot pages straight into the new memory, which is a change in unkernel.
+
+Locally any size up to 2048 works, because local `workerd` does not enforce the limit.
 
 A pause also ends the Durable Object instance on purpose (after flushing storage), so the stopped guest's memory is gone before anything is restored.
 
