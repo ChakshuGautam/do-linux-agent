@@ -1,0 +1,30 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "do-linux-agent",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-09-23",
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "SESSIONS",
+        "class_name": "Session",
+      },
+    ],
+  },
+  "exports": {
+    "Session": {
+      "type": "durable-object",
+      "storage": "sqlite",
+    },
+  },
+  "assets": {
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"],
+  },
+  "observability": {
+    "enabled": true,
+    "traces": {
+      "enabled": true,
+    },
+  },
+}

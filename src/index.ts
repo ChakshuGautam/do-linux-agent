@@ -1,0 +1,40 @@
+export { Session } from "./session.ts";
+
+const json = (body: unknown, status: number, headers?: HeadersInit): Response =>
+  Response.json(body, { status, headers });
+
+const sessionSocketRoute = /^\/api\/sessions\/([^/]+)\/?$/;
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const url = new URL(request.url);
+
+    if (url.pathname === "/api/sessions" || url.pathname === "/api/sessions/") {
+      if (request.method !== "POST") {
+        return json({ error: "Method not allowed" }, 405, { Allow: "POST" });
+      }
+      const sessionId = crypto.randomUUID();
+      return json({ sessionId, url: `/sessions/${sessionId}` }, 201);
+    }
+
+    // Local debugging only: run a command in a session's VM without going through the model.
+    const vmMatch = /^\/api\/vm\/([^/]+)\/(exec|pause)$/.exec(url.pathname);
+    if (vmMatch !== null && request.method === "POST") {
+      return env.SESSIONS.getByName(vmMatch[1]).fetch(request);
+    }
+
+    const sessionMatch = sessionSocketRoute.exec(url.pathname);
+    if (sessionMatch !== null) {
+      if (request.method !== "GET") {
+        return json({ error: "Method not allowed" }, 405, { Allow: "GET" });
+      }
+      if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") {
+        return json({ error: "WebSocket upgrade required" }, 426, { Upgrade: "websocket" });
+      }
+      // Demo-only surface: authenticate and rate limit before exposing model-backed rooms publicly.
+      return env.SESSIONS.getByName(sessionMatch[1]).fetch(request);
+    }
+
+    return json({ error: "Not found" }, 404);
+  },
+} satisfies ExportedHandler<Env>;

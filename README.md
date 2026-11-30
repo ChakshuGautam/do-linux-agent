@@ -1,0 +1,73 @@
+# do-linux-agent
+
+A coding agent and its own Linux machine, both inside one Cloudflare Durable Object.
+
+- **Agent:** [Pi Durable](https://github.com/earendil-works/pi/tree/main/packages/durable) running Claude (`claude-opus-5-5`). It checkpoints every step in the Durable Object's SQLite and resumes after a restart.
+- **Machine:** [unkernel](https://github.com/pithings/unkernel), the Linux kernel compiled to WebAssembly, running unmodified aarch64 binaries (BusyBox, `jq`, `qjs`, `sqlite3`).
+- **Bridge:** the agent's `bash`, `write_file` and `read_file` tools run on the JavaScript host and act on the guest. The model API key never enters the VM.
+
+This is an experiment, not a product. It has no authentication.
+
+## Run it locally
+
+Needs Node.js 22.19+ and pnpm 11.
+
+```sh
+pnpm install          # also stages vendor/ (unkernel + tools); run `pnpm prepare:vendor` if it did not
+cp .dev.vars.example .dev.vars   # then add ANTHROPIC_API_KEY
+pnpm dev
+```
+
+Open the printed URL, create a session and give the agent a task, for example:
+
+> Write a QuickJS script that counts words in a file, test it, and store the counts in SQLite.
+
+## What persists
+
+| | Clean pause | Unclean crash |
+| --- | --- | --- |
+| Conversation and agent state | yes | yes |
+| Files in `/workspace` | yes | yes |
+| Guest RAM, `/tmp`, running processes | yes | no |
+
+- **Files:** every change under `/workspace` is mirrored into the Durable Object's SQLite (`vm_files`) and loaded back on start.
+- **Whole machine:** `pause()` takes an unkernel snapshot (guest memory and parked tasks), stores it in SQLite (`vm_snapshot`) and stops the guest. The next command restores it; a background process started before the pause keeps running after it. A 64 MiB guest snapshots to roughly 16 MB.
+
+Pause is explicit. Cloudflare gives no warning before evicting a Durable Object, so a real deployment would snapshot after each agent turn or on an idle alarm.
+
+## Debug routes
+
+For poking at a session's VM without the model:
+
+```sh
+curl -X POST localhost:5173/api/vm/<session>/exec -H 'content-type: application/json' -d '{"cmd":"uname -a"}'
+curl -X POST localhost:5173/api/vm/<session>/pause
+```
+
+These run arbitrary commands with no auth. Remove them, or put auth in front, before deploying anywhere.
+
+## Memory
+
+`MEMORY_MIB` sets the guest's RAM (default 64). Locally it boots fine up to 2048, because local `workerd` does not enforce a limit. Production Durable Objects cap the whole isolate at 128 MB, shared by the guest, the harness and the in-memory copy of `/workspace`, so 64 is the realistic value there.
+
+## Known limits
+
+- Not yet deployed or tested on Cloudflare's edge; everything above was verified under local `workerd` only.
+- The guest CPU is an interpreter. In an earlier edge test of the same kernel, CPU-bound commands ran several times slower than locally and anything past about 30 seconds was killed.
+- No network, `git`, Node or Python in the guest.
+- Resuming an agent task that was interrupted mid tool call has not been tested.
+
+## Layout
+
+- `src/vm.ts`: the Linux guest, file persistence, pause and resume.
+- `src/vm-tools.ts`: the agent's tools.
+- `src/chat.ts`: model, system prompt and tool registration.
+- `src/session.ts`: the Durable Object hosting the harness and the VM.
+- `scripts/prepare.mjs`: stages `vendor/` from the `unkernel` package and downloads the static tools, checked by SHA-256.
+
+## Credits
+
+- Built on Earendil's [pi-durable-cloudflare](https://github.com/earendil-works/pi-durable-cloudflare) example (MIT); the web client and session plumbing are theirs.
+- VM wiring and the vendor script are adapted from [spore](https://github.com/acoyfellow/spore) (MIT).
+- [unkernel](https://github.com/pithings/unkernel) by Pooya Parsa (MIT and GPL-2.0-only); it is installed from npm and not committed here.
+- The idea of a host-side agent exposed to a Linux guest in a Durable Object follows [computerplease.dev](https://computerplease.dev).

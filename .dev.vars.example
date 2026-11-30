@@ -1,0 +1,3 @@
+ANTHROPIC_API_KEY=
+# Guest RAM in MiB. Production Durable Objects cap the whole isolate at 128 MB, so keep this at 64 when deploying.
+MEMORY_MIB=64

@@ -1,0 +1,14 @@
+allowBuilds:
+  '@google/genai': false
+  esbuild: true
+  protobufjs: false
+  workerd: true
+minimumReleaseAgeExclude:
+  - "unkernel@0.2.0-261127-3b71fa5"
+  - "@cloudflare/workers-types@5.20261031.1"
+  - "@earendil-works/chord@1.5.2"
+  - "@earendil-works/pi-ai@1.5.2"
+  - "@earendil-works/pi-codemode@1.5.2"
+  - "@earendil-works/pi-durable@1.5.2"
+  - "@earendil-works/pi-schema@1.5.2"
+  - "@earendil-works/pi-telemetry@1.5.2"
