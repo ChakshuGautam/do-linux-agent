@@ -152,6 +152,9 @@ const conversationSummary = (conversation: ConversationRecord): ConversationSumm
     : { owner: { conversationId: conversation.owner.conversationId } }),
 });
 
+/** Prefix of the abort reason a successful pause ends its Durable Object instance with. */
+export const PAUSED_MARKER = "VM paused ";
+
 export class Session extends DurableObject<Env> {
   #harness!: Harness;
   #activity!: WatchHandle<TaskGraph>;
@@ -231,7 +234,16 @@ export class Session extends DurableObject<Env> {
   override async fetch(request: Request): Promise<Response> {
     if (request.method === "POST" && new URL(request.url).pathname.endsWith("/pause")) {
       try {
-        return json({ ok: true, ...(await this.#vm.pause()) }, 200);
+        const result = await this.#vm.pause();
+        // Drop this instance right away: the stopped guest's memory would otherwise still be held when the next
+        // request restores the snapshot, and the two together exceed the isolate's 128 MB. Aborting ends this request
+        // too, so the result travels in the abort reason and the Worker turns it back into a response.
+        if (result.paused) {
+          // Abort discards writes that are not yet durable, and the snapshot was written a moment ago.
+          await this.ctx.storage.sync();
+          this.ctx.abort(`${PAUSED_MARKER}${JSON.stringify(result)}`);
+        }
+        return json({ ok: true, ...result }, 200);
       } catch (error) {
         return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 500);
       }

@@ -102,12 +102,13 @@ export class LinuxVm {
   }
 
   #loadSnapshot(): Uint8Array | null {
-    const rows = [...this.sql.exec("SELECT chunk FROM vm_snapshot ORDER BY seq")];
-    if (!rows.length) return null;
-    const parts = rows.map((row) => new Uint8Array(row.chunk));
-    const out = new Uint8Array(parts.reduce((n, part) => n + part.byteLength, 0));
+    // Copy chunk by chunk into one buffer, so the snapshot is never held twice: the isolate has 128 MB in all.
+    const total = Number([...this.sql.exec("SELECT COALESCE(SUM(LENGTH(chunk)), 0) AS n FROM vm_snapshot")][0]?.n ?? 0);
+    if (!total) return null;
+    const out = new Uint8Array(total);
     let offset = 0;
-    for (const part of parts) {
+    for (const row of this.sql.exec("SELECT chunk FROM vm_snapshot ORDER BY seq")) {
+      const part = new Uint8Array(row.chunk);
       out.set(part, offset);
       offset += part.byteLength;
     }
@@ -161,12 +162,14 @@ export class LinuxVm {
           log: () => {},
         };
         let vm: any = null;
-        const saved = this.#loadSnapshot();
+        let saved = this.#loadSnapshot();
         if (saved) {
           // A snapshot is single-use: once the machine runs on, it is stale.
           this.sql.exec("DELETE FROM vm_snapshot");
           try {
-            vm = await createKernel({ ...options, restore: decodeSnapshot(saved) });
+            const snapshot = decodeSnapshot(saved);
+            saved = null;
+            vm = await createKernel({ ...options, restore: snapshot });
             this.origin = "restored";
           } catch (error) {
             console.error("VM restore failed; booting fresh", String(error));

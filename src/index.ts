@@ -1,4 +1,5 @@
 export { Session } from "./session.ts";
+import { PAUSED_MARKER } from "./session.ts";
 
 const json = (body: unknown, status: number, headers?: HeadersInit): Response =>
   Response.json(body, { status, headers });
@@ -46,7 +47,19 @@ export default {
     // Local debugging only: run a command in a session's VM without going through the model.
     const vmMatch = /^\/api\/vm\/([^/]+)\/(exec|pause)$/.exec(url.pathname);
     if (vmMatch !== null && request.method === "POST") {
-      return env.SESSIONS.getByName(vmMatch[1]).fetch(request);
+      try {
+        return await env.SESSIONS.getByName(vmMatch[1]).fetch(request);
+      } catch (error) {
+        // A successful pause ends its instance on purpose; its result is in the abort reason.
+        const message = error instanceof Error ? error.message : String(error);
+        const at = message.indexOf(PAUSED_MARKER);
+        if (at === -1) throw error;
+        try {
+          return json({ ok: true, ...JSON.parse(message.slice(at + PAUSED_MARKER.length)) }, 200);
+        } catch {
+          return json({ ok: true, paused: true }, 200);
+        }
+      }
     }
 
     const sessionMatch = sessionSocketRoute.exec(url.pathname);
