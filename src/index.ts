@@ -5,9 +5,35 @@ const json = (body: unknown, status: number, headers?: HeadersInit): Response =>
 
 const sessionSocketRoute = /^\/api\/sessions\/([^/]+)\/?$/;
 
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/**
+ * Shared-secret gate for every /api route. With ACCESS_TOKEN set, requests need it as a bearer token or as the cookie
+ * that /api/login sets (browsers cannot add headers to a WebSocket). Without it, only local development is allowed.
+ */
+function isAuthorized(request: Request, env: Env, url: URL): boolean {
+  const want = env.ACCESS_TOKEN;
+  if (!want) return LOCAL_HOSTS.has(url.hostname);
+  if (request.headers.get("authorization") === `Bearer ${want}`) return true;
+  return (request.headers.get("cookie") ?? "").split(/;\s*/).includes(`access=${want}`);
+}
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+
+    if (url.pathname === "/api/login") {
+      const key = url.searchParams.get("key");
+      if (!env.ACCESS_TOKEN || key !== env.ACCESS_TOKEN) return json({ error: "Unauthorized" }, 401);
+      return new Response(null, {
+        status: 302,
+        headers: {
+          location: "/",
+          "set-cookie": `access=${key}; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=604800`,
+        },
+      });
+    }
+    if (!isAuthorized(request, env, url)) return json({ error: "Unauthorized" }, 401);
 
     if (url.pathname === "/api/sessions" || url.pathname === "/api/sessions/") {
       if (request.method !== "POST") {

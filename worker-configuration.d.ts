@@ -3,6 +3,7 @@
 interface __BaseEnv_Env {
   ANTHROPIC_API_KEY: string;
   MEMORY_MIB: string;
+  ACCESS_TOKEN?: string;
   SESSIONS: DurableObjectNamespace<import("./src/index").Session>;
 }
 declare namespace Cloudflare {

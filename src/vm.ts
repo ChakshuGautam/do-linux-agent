@@ -29,6 +29,10 @@ export class LinuxVm {
   /** How the current guest came up: a fresh boot, or a restore of a paused machine. */
   origin: "cold" | "restored" | null = null;
   #hydrating = false;
+  /** Changes whenever the Durable Object (and so this object) is constructed again. */
+  readonly instance = crypto.randomUUID().slice(0, 8);
+  /** Why the previous guest ended, if it ended on its own. */
+  lastExit: string | null = null;
 
   constructor(
     readonly memoryMiB: number,
@@ -174,9 +178,20 @@ export class LinuxVm {
         }
         this.#vm = vm;
         this.bootMs = Date.now() - t0;
-        vm.exited.then(() => {
-          if (this.#vm === vm) this.#vm = null;
-        });
+        vm.exited.then(
+          (exit: unknown) => {
+            if (this.#vm === vm) {
+              this.#vm = null;
+              this.lastExit = safeString(exit);
+            }
+          },
+          (error: unknown) => {
+            if (this.#vm === vm) {
+              this.#vm = null;
+              this.lastExit = `rejected: ${String(error)}`;
+            }
+          },
+        );
       })().finally(() => {
         this.#booting = null;
       });
@@ -243,6 +258,14 @@ export class LinuxVm {
     const attr = this.workspace.stat(clean);
     if (!attr || attr.type !== "file") return null;
     return new TextDecoder().decode(this.workspace.readFile(clean));
+  }
+}
+
+function safeString(value: unknown): string {
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return String(value);
   }
 }
 

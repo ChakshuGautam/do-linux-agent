@@ -240,7 +240,7 @@ export class Session extends DurableObject<Env> {
       const body = (await request.json().catch(() => ({}))) as { cmd?: string; timeoutMs?: number };
       try {
         const result = await this.#vm.exec(String(body.cmd ?? "true"), body.timeoutMs ?? 20_000);
-        return json({ ok: true, memoryMiB: this.#vm.memoryMiB, bootMs: this.#vm.bootMs, origin: this.#vm.origin, ...result }, 200);
+        return json({ ok: true, memoryMiB: this.#vm.memoryMiB, bootMs: this.#vm.bootMs, origin: this.#vm.origin, instance: this.#vm.instance, lastExit: this.#vm.lastExit, ...result }, 200);
       } catch (error) {
         return json({ ok: false, error: error instanceof Error ? error.message : String(error) }, 500);
       }

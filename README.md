@@ -35,6 +35,19 @@ Open the printed URL, create a session and give the agent a task, for example:
 
 Pause is explicit. Cloudflare gives no warning before evicting a Durable Object, so a real deployment would snapshot after each agent turn or on an idle alarm.
 
+## Deploy
+
+```sh
+pnpm exec wrangler login
+pnpm build && pnpm exec wrangler deploy
+pnpm exec wrangler secret put ANTHROPIC_API_KEY
+pnpm exec wrangler secret put ACCESS_TOKEN     # any long random string
+```
+
+With `ACCESS_TOKEN` set, every `/api` route needs it, as `Authorization: Bearer <token>` or as the cookie set by opening `/api/login?key=<token>` once in the browser. Without it, the API only answers on localhost.
+
+It runs on the Workers Free plan. Measured on the edge with a 64 MiB guest: about 4 s for a cold boot plus first command, under 1 s for later commands, and a 15 MB snapshot on pause.
+
 ## Debug routes
 
 For poking at a session's VM without the model:
@@ -44,7 +57,7 @@ curl -X POST localhost:5173/api/vm/<session>/exec -H 'content-type: application/
 curl -X POST localhost:5173/api/vm/<session>/pause
 ```
 
-These run arbitrary commands with no auth. Remove them, or put auth in front, before deploying anywhere.
+These run arbitrary commands, so they sit behind the same `ACCESS_TOKEN` gate as the rest of the API when deployed.
 
 ## Memory
 
@@ -52,7 +65,8 @@ These run arbitrary commands with no auth. Remove them, or put auth in front, be
 
 ## Known limits
 
-- Not yet deployed or tested on Cloudflare's edge; everything above was verified under local `workerd` only.
+- On the edge, a restored machine answers its first command but is gone again a few seconds later; the cause is not yet known. Files in `/workspace` still survive. Pause and resume are reliable under local `workerd` only.
+- The agent itself (model calls) has only been exercised locally.
 - The guest CPU is an interpreter. In an earlier edge test of the same kernel, CPU-bound commands ran several times slower than locally and anything past about 30 seconds was killed.
 - No network, `git`, Node or Python in the guest.
 - Resuming an agent task that was interrupted mid tool call has not been tested.
