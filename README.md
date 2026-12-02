@@ -8,7 +8,7 @@ A coding agent and its own Linux machine, both inside one Cloudflare Durable Obj
 
 This is an experiment, not a product. Its only access control is one shared token.
 
-To run the same thing on your own Kubernetes cluster instead of Cloudflare, see [kagent-linux-agent](https://github.com/ChakshuGautam/kagent-linux-agent).
+To run the same thing on your own Kubernetes cluster instead of Cloudflare, see [kagent-linux-agent](https://github.com/theflywheel/kagent-linux-agent).
 
 ## What it looks like
 
