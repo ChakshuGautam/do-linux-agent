@@ -6,7 +6,15 @@ A coding agent and its own Linux machine, both inside one Cloudflare Durable Obj
 - **Machine:** [unkernel](https://github.com/pithings/unkernel), the Linux kernel compiled to WebAssembly, running unmodified aarch64 binaries (BusyBox, `jq`, `qjs`, `sqlite3`).
 - **Bridge:** the agent's `bash`, `write_file` and `read_file` tools run on the JavaScript host and act on the guest. The model API key never enters the VM.
 
-This is an experiment, not a product. It has no authentication.
+This is an experiment, not a product. Its only access control is one shared token.
+
+To run the same thing on your own Kubernetes cluster instead of Cloudflare, see [kagent-linux-agent](https://github.com/ChakshuGautam/kagent-linux-agent).
+
+## What it looks like
+
+The agent writes a QuickJS script into its machine, runs it and stores the result in SQLite:
+
+![The web UI after one task](docs/web-ui.png)
 
 ## Run it locally
 
@@ -79,6 +87,20 @@ When it fails, the restore itself works and the first command answers; Cloudflar
 Locally any size up to 2048 works, because local `workerd` does not enforce the limit.
 
 A pause also ends the Durable Object instance on purpose (after flushing storage), so the stopped guest's memory is gone before anything is restored.
+
+## Design decisions
+
+**The agent runs on the host, not in the guest.** The harness and the model API key live in the Durable Object's JavaScript; the guest only ever sees the commands and files the tools send it. Nothing the agent runs inside Linux can read the key, and the conversation survives even when the guest does not.
+
+**Two layers of persistence.** Files under `/workspace` are mirrored to SQLite on every change, so they survive an unclean crash. The whole-machine snapshot is only taken on a clean pause, because it costs about 15 MB of writes each time.
+
+**Pause is explicit.** Cloudflare evicts a Durable Object without warning, so there is no moment to snapshot automatically. A route does it on request.
+
+**A pause ends the Durable Object instance.** After storage is flushed the instance is aborted, so the stopped guest's memory is released before a restore needs room for two copies of it.
+
+**48 MiB by default.** It is the largest guest that resumed reliably under the 128 MB cap; see Memory.
+
+**Deploys go through GitHub Actions.** The bundle is 19 MB, and uploads of that size failed from a home connection.
 
 ## Known limits
 
